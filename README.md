@@ -208,6 +208,28 @@ Yürüme yatay ve dikey bileşenden oluşur:
 Örnek: Mecidiyeköy 5 kat → 7–8 dk · Zincirlikuyu 5 kat → 5–9 dk ·
 Halkalı 2 kat + 209 m → 4 dk · Ayrılık Çeşmesi 2 kat, bitişik → 3 dk.
 
+### Otoparklar (park et devam et — hazırlık, arayüzü henüz yok)
+`park/otopark-istasyon.json`: bir istasyona kuş uçuşu 800 m içindeki **187 İSPARK
+otoparkı** (150'si yol dışı) ve her biri için yakındaki istasyonlara yürüyüş.
+Kaynak İBB'nin açık İSPARK servisi (`api.ibb.gov.tr/ispark`): koordinat,
+kapasite, çalışma saati, tarife.
+
+- **Yürüyüş**, aktarmalarla aynı yöntemle: OSRM foot profili, 80 m/dk. Kuş
+  uçuşuna göre ortalama dolambaç **1,62×**. 800 m yalnızca hesap sınırıdır;
+  uzak otopark elenmez, yürüme süresi toplam süreye eklenir.
+- **Kapsam:** yol dışı otoparkların 61'i (18.644 araçlık) en yakın istasyona
+  ≤5 dk, 121'i (45.190 araçlık) ≤10 dk.
+- **`pd`** alanı adında "PD" (Park et Devam et) geçen 21 otoparkı işaretler.
+- **Bilinen sınır:** mesafe istasyonun girişine değil merkezine ölçülür. Otoyol
+  altındaki istasyonlarda ve istasyona doğrudan bağlı zemin altı otoparklarda
+  gerçek yürüyüşten uzun çıkar (Soğanlık: kuş uçuşu 45 m, rota 575 m).
+- 5 otoparkın tarifesi araç sınıfına göre ya da "Etkinlik" satırıyla geldiği
+  için çözülmedi; ham metin `tarifeHam` alanında durur.
+
+Boş yer sayısı bu dosyada **yoktur** — anlık veridir, servisten sorgu anında
+okunur. Servisin `ParkDetay` ucundaki `updateDate` alanı verinin tazeliğini
+verir; yol üstü otoparklarda hiç güncellenmez.
+
 ---
 
 ## Hat rehberi sayfaları — M11 & Marmaray
@@ -233,6 +255,9 @@ tablosu ve SSS içeriğidir (her sayfa kendi hattının aramalarını hedefler).
 - `build.mjs` — `worker.js`'ten statik dosyaları üretir
 - `index.html`, `m11/index.html`, `marmaray/index.html` — üretilmiş sayfalar
 - `robots.txt`, `sitemap.xml` — üretilmiş SEO dosyaları
+- `park/eslestir.mjs` — otopark–istasyon eşleştirmesini üretir
+  (`park/otopark-istasyon.json`); `park/osrm-onbellek.json` ölçülen yürüyüş
+  mesafelerinin önbelleğidir, silinirse yeniden sorulur
 
 Üretilmiş HTML dosyaları **elle düzenlenmemeli** — `worker.js` değişip
 `build.mjs` çalıştırılmalı, yoksa iki kopya birbirinden ayrışır.
