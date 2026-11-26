@@ -208,7 +208,26 @@ Yürüme yatay ve dikey bileşenden oluşur:
 Örnek: Mecidiyeköy 5 kat → 7–8 dk · Zincirlikuyu 5 kat → 5–9 dk ·
 Halkalı 2 kat + 209 m → 4 dk · Ayrılık Çeşmesi 2 kat, bitişik → 3 dk.
 
-### Otoparklar (park et devam et — hazırlık, arayüzü henüz yok)
+### Park et devam et (deneysel — yalnızca `?park=1` ile görünür)
+Adrese `?park=1` eklenince planlayıcının üstünde bir kart açılır (tarayıcı
+hatırlar; `?park=0` kapatır). Soru: arabayı bir istasyon otoparkına bırakıp
+devam etmek, kalkış durağından raylı sistemle gitmekten hızlı mı?
+
+    toplam = sürüş (kalkış durağı → otopark) + otoparktan istasyona yürüme + raylı plan
+
+- **Sürüş süresi trafiksizdir** (OSRM car, tek istekte tüm otoparklar), yani
+  bir alt sınırdır. Bu yüzden iki şey söylenebilir: trafiksiz hâlde bile en az
+  5 dk kazandırmayan otopark **kesin olarak** elenir; kazandıran her seçenekte
+  kazancın biteceği sürüş süresi yazılır ("sürüş 46 dk'yı geçerse kazanç biter").
+  Trafikli süre bağlanınca aynı satır hüküm verecek.
+- **Başlangıç noktası kalkış durağı sayılır** — gerçek konum henüz alınmıyor.
+- Seçenekler kısa sürüşten uzuna dizilir; daha uzun sürüş ancak daha erken
+  vardırıyorsa listede kalır. Varış durağının kendi otoparkı önerilmez.
+- **Boş yer** sorgu anında İSPARK'tan okunur ve ham hâliyle yazılır
+  ("0/1162 boş (3 dk önce)"). "Dolu" denmez: bazı otoparkların sayacı gece
+  gündüz 0 gösteriyor. Veri 15 dakikadan eskiyse "güvenme" notu düşülür.
+
+**Otopark verisi** —
 `park/otopark-istasyon.json`: bir istasyona kuş uçuşu 800 m içindeki **187 İSPARK
 otoparkı** (150'si yol dışı) ve her biri için yakındaki istasyonlara yürüyüş.
 Kaynak İBB'nin açık İSPARK servisi (`api.ibb.gov.tr/ispark`): koordinat,

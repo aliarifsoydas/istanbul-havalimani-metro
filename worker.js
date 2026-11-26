@@ -993,6 +993,15 @@ ${CSS}
   .lchips{display:flex; flex-wrap:wrap; gap:6px; margin-top:14px}
   .lchip{font-family:"Martian Mono",ui-monospace,monospace; font-size:10.5px; font-weight:700; color:#fff;
     background:var(--lc); border-radius:5px; padding:3px 7px}
+  /* --- park et devam et (deneysel, ?park=1) — P çipi otopark levhasının mavisi --- */
+  #park:empty{display:none}
+  .opt.park{cursor:default}
+  .opt.park:hover{border-color:var(--edge)}
+  .opt.park .opt-head{flex-wrap:wrap}
+  .opt.park .opt-badge{background:#1A5FB4; white-space:nowrap}
+  .opt.park .lbody span b{color:var(--ink)}
+  .psum{margin:12px 0 6px; font-size:13.5px; line-height:1.55}
+  .pnote{margin:10px 0 0; font-size:11.5px; color:var(--faint); line-height:1.5}
   @media (max-width:900px){
     .plan{grid-template-columns:1fr auto 1fr}
     .plan .field.when{grid-column:1 / -1}
@@ -1047,6 +1056,7 @@ ${CSS}
       </div>
     </div>
     <div id="warn"></div>
+    <div class="opts" id="park"></div>
     <div class="opts" id="opts"></div>
     <div class="maprow">
       <button class="mapbtn" id="mapbtn" type="button">🗺️ Haritayı aç</button>
@@ -1340,20 +1350,12 @@ ${CSS}
       '<div class="opt-legs">' + head + rows + tail + '</div></div>';
   }
 
-  function calc(){
-    var a = P[+fromEl.value], b = P[+toEl.value];
-    var src = a.m.map(function(m){ return nidx[m[0]+":"+m[1]]; });
-    var dstSet = {}; b.m.forEach(function(m){ dstSet[nidx[m[0]+":"+m[1]]] = 1; });
-    if(src.some(function(n){ return dstSet[n]; })){
-      optsEl.innerHTML = ""; noteEl.textContent = "Kalkış ve varış aynı yer. Farklı bir durak seçin."; return;
-    }
-    var parts = (whenEl.value || "08:30").split(":");
-    var t0 = (+parts[0]) * 60 + (+parts[1]);
-
-    // --- aday rotalar -----------------------------------------------------
-    // Tek bir Dijkstra tek yol verir; farklı ceza katsayıları çoğu zaman aynı
-    // yolu bulur. Gerçek çeşitlilik için en iyi rotanın kullandığı aktarma
-    // kenarlarını sırayla yasaklayıp yeniden arıyoruz (Yen'in yöntemine yakın).
+  // --- aday rotalar -------------------------------------------------------
+  // Tek bir Dijkstra tek yol verir; farklı ceza katsayıları çoğu zaman aynı
+  // yolu bulur. Gerçek çeşitlilik için en iyi rotanın kullandığı aktarma
+  // kenarlarını sırayla yasaklayıp yeniden arıyoruz (Yen'in yöntemine yakın).
+  // Dönen liste toplam süreye göre sıralıdır.
+  function plansFor(src, dstSet, t0){
     var cands = [], seenSig = {};
     function addCand(path){
       if(!path) return null;
@@ -1383,9 +1385,23 @@ ${CSS}
       if(!es.length) break;
       es.forEach(function(e){ banned[e] = 1; });
     }
-    if(!cands.length){ optsEl.innerHTML = '<p class="note">Rota bulunamadı.</p>'; $("warn").innerHTML = ""; lastPlan = null; return; }
-
     cands.sort(function(a, b){ return a.total - b.total; });
+    return cands;
+  }
+
+  function calc(){
+    var a = P[+fromEl.value], b = P[+toEl.value];
+    var src = a.m.map(function(m){ return nidx[m[0]+":"+m[1]]; });
+    var dstSet = {}; b.m.forEach(function(m){ dstSet[nidx[m[0]+":"+m[1]]] = 1; });
+    if(src.some(function(n){ return dstSet[n]; })){
+      optsEl.innerHTML = ""; noteEl.textContent = "Kalkış ve varış aynı yer. Farklı bir durak seçin."; parkClear(); return;
+    }
+    var parts = (whenEl.value || "08:30").split(":");
+    var t0 = (+parts[0]) * 60 + (+parts[1]);
+
+    var cands = plansFor(src, dstSet, t0);
+    if(!cands.length){ optsEl.innerHTML = '<p class="note">Rota bulunamadı.</p>'; $("warn").innerHTML = ""; lastPlan = null; parkClear(); return; }
+
     var pf = cands[0];
     var baseLines = {}; pf.legs.forEach(function(g){ baseLines[g.ln] = 1; });
     var minX = Math.min.apply(null, cands.map(function(c){ return c.legs.length - 1; }));
@@ -1438,6 +1454,230 @@ ${CSS}
       : "Süreler TCDD tarifesinden. ") +
       "Bekleme, yayımlanmış tarifesi olan hatlarda (M1A–M6 ve Marmaray) sıradaki kalkışa göre dakikasıyla; M11, M7, M8, M9 ve Metrobüs'te ortalama (sefer aralığı ÷ 2) olarak hesaplanır. " +
       "Mesafe bazlı hatlarda (M11, Marmaray, Metrobüs) aktarma indirimi uygulanmaz.";
+    parkUpdate(a, b, t0, pf);
+  }
+
+  // --- Park et devam et ----------------------------------------------------
+  // DENEYSEL: yalnızca adrese ?park=1 eklenince açılır (tarayıcı hatırlar;
+  // ?park=0 kapatır). Soru: arabayı bir istasyon otoparkına bırakıp devam etmek,
+  // kalkış durağından raylı sistemle gitmekten hızlı mı?
+  //   toplam = sürüş (kalkış durağı → otopark) + otoparktan istasyona yürüme + raylı plan
+  // Sürüş süresi OSRM'den TRAFİKSİZ gelir, yani bir alt sınırdır. Bu yüzden:
+  //   · trafiksiz hâlde bile kazandırmayan otopark kesin olarak elenir,
+  //   · kazandıran her seçenekte kazancın biteceği sürüş süresi (eşik) yazılır.
+  // Otopark–istasyon eşleşmesi ve yürüyüşler park/otopark-istasyon.json'dan,
+  // boş yer ve verinin tazeliği sorgu anında İSPARK servisinden okunur.
+  var PARK_ON = false;
+  try {
+    if(location.search.indexOf("park=1") >= 0) localStorage.setItem("park", "1");
+    if(location.search.indexOf("park=0") >= 0) localStorage.removeItem("park");
+    PARK_ON = localStorage.getItem("park") === "1";
+  } catch(e){}
+  var parkEl = $("park"), parkLots = null, parkSeq = 0, driveCache = {}, liveMap = null, liveAt = 0, freshMap = {};
+  var PARK_MIN_GAIN = 5;   // dk; daha küçük kazanç sefer bekleme oynaklığının içinde kalır
+  var PARK_SHOW = 4;
+  var ISPARK_API = "https://api.ibb.gov.tr/ispark";
+  var OSRM_CAR = "https://routing.openstreetmap.de/routed-car/table/v1/driving/";
+  var placeOf = {};
+  P.forEach(function(p, pi){ p.m.forEach(function(m){ placeOf[nidx[m[0]+":"+m[1]]] = pi; }); });
+
+  function getJSON(url){
+    var late = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("zaman aşımı")); }, 15000); });
+    return Promise.race([late,
+      fetch(url).then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })]);
+  }
+  function esc(s){ return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function parkClear(){ parkSeq++; if(parkEl) parkEl.innerHTML = ""; }
+
+  function loadPark(){
+    if(parkLots) return Promise.resolve();
+    return getJSON("/park/otopark-istasyon.json").then(function(d){
+      // Yol üstü parklar dışarıda: boş yer verileri hiç güncellenmiyor.
+      parkLots = d.otoparklar.filter(function(o){ return o.tip !== "YOL ÜSTÜ"; });
+    });
+  }
+  // Kalkış durağından tüm otoparklara sürüş: tek istek, durak başına bir kez.
+  function loadDrive(ai, a){
+    if(driveCache[ai]) return Promise.resolve(driveCache[ai]);
+    var o = L[a.m[0][0]].p[a.m[0][1]];
+    var pts = [o[1] + "," + o[0]].concat(parkLots.map(function(x){ return x.lng + "," + x.lat; }));
+    return getJSON(OSRM_CAR + pts.join(";") + "?sources=0&annotations=duration,distance").then(function(t){
+      if(t.code !== "Ok") throw new Error("OSRM " + t.code);
+      driveCache[ai] = parkLots.map(function(_, k){
+        var s = t.durations[0][k + 1];
+        return s === null || s === undefined ? null : { dk: Math.ceil(s / 60), km: t.distances[0][k + 1] / 1000 };
+      });
+      return driveCache[ai];
+    });
+  }
+  function loadLive(){
+    if(liveMap && Date.now() - liveAt < 60000) return Promise.resolve();
+    return getJSON(ISPARK_API + "/Park").then(function(list){
+      var m = {};
+      list.forEach(function(x){ m[x.parkID] = x; });
+      liveMap = m; liveAt = Date.now();
+    });
+  }
+  // Tazelik (updateDate) yalnızca ParkDetay'da var; sadece gösterilen otoparklar için sorulur.
+  function loadFresh(ids){
+    return Promise.all(ids.filter(function(id){ return !freshMap[id] || Date.now() - freshMap[id].at > 60000; })
+      .map(function(id){
+        return getJSON(ISPARK_API + "/ParkDetay?id=" + id)
+          .then(function(d){ freshMap[id] = { at: Date.now(), upd: d[0] ? d[0].updateDate : null }; })
+          .catch(function(){});
+      }));
+  }
+  // "26.11.2026 22:05:01" (İstanbul, UTC+3) → kaç dakika önce
+  function ageMin(upd){
+    var p = upd.split(" "), d = p[0].split("."), h = (p[1] || "0:0:0").split(":");
+    return Math.max(0, Math.round((Date.now() - Date.UTC(+d[2], +d[1] - 1, +d[0], +h[0] - 3, +h[1], +h[2])) / 60000));
+  }
+
+  // Bir düğüm kümesinden tüm düğümlere süre; ağırlıklar search() ile aynı (aktarma cezası 4 dk).
+  function distFrom(srcNodes){
+    var INF = 1e9, dist = new Array(nodes.length).fill(INF), seen = new Array(nodes.length).fill(false);
+    srcNodes.forEach(function(n){ dist[n] = 0; });
+    for(;;){
+      var u = -1, best = INF;
+      for(var i=0;i<nodes.length;i++) if(!seen[i] && dist[i] < best){ best = dist[i]; u = i; }
+      if(u < 0) break;
+      seen[u] = true;
+      for(var k=0;k<adj[u].length;k++){
+        var e = adj[u][k], w = e[1] + (e[2] ? 4 : 0);
+        if(dist[u] + w < dist[e[0]]) dist[e[0]] = dist[u] + w;
+      }
+    }
+    return dist;
+  }
+
+  function parkCompute(a, b, t0, pf, drive){
+    var dstSet = {}, aSet = {};
+    var dstNodes = b.m.map(function(m){ var n = nidx[m[0]+":"+m[1]]; dstSet[n] = 1; return n; });
+    a.m.forEach(function(m){ aSet[nidx[m[0]+":"+m[1]]] = 1; });
+    var distB = distFrom(dstNodes);
+    var here = [], byPlace = {};
+    parkLots.forEach(function(o, k){
+      var st = o.istasyonlar.map(function(s){ return { s: s, n: nidx[s.hat + ":" + s.i] }; })
+                .filter(function(x){ return x.n !== undefined && x.s.dk !== null; });
+      var atA = st.filter(function(x){ return aSet[x.n]; })[0];
+      if(atA){ here.push({ o: o, s: atA.s }); return; }           // kalkış durağının kendi otoparkı
+      if(st.some(function(x){ return dstSet[x.n]; })) return;     // varışa park etmek "devam et" değil
+      var d = drive[k];
+      if(!d) return;
+      var shut = lotOpenAt(o, t0 + d.dk) ? 0 : 1;
+      st.forEach(function(x){
+        // Alt sınır: sürüş + yürüme + beklemesiz, iniş-çıkışsız raylı süre. Bunu bile
+        // tutturamayan aday kazanamaz; tam plan yalnızca kalanlara çıkarılır.
+        var lb = d.dk + x.s.dk + distB[x.n];
+        if(lb > pf.total - PARK_MIN_GAIN) return;
+        var pi = placeOf[x.n], cur = byPlace[pi];
+        if(!cur) cur = byPlace[pi] = { lb: 1e9, shut: 2, ids: {} };
+        cur.ids[o.id] = 1;
+        // Aynı durakta birden çok otopark varsa: önce varışta açık olan, sonra en hızlısı.
+        if(shut < cur.shut || (shut === cur.shut && lb < cur.lb)){
+          cur.lb = lb; cur.shut = shut; cur.o = o; cur.s = x.s; cur.n = x.n; cur.d = d;
+        }
+      });
+    });
+    var opts = [];
+    Object.keys(byPlace).forEach(function(pi){
+      var c = byPlace[pi];
+      var pl = plansFor([c.n], dstSet, t0 + c.d.dk + c.s.dk)[0];
+      if(!pl || pl.nextDay) return;
+      c.plan = pl; c.total = pl.arr - t0; c.gain = pf.total - c.total;
+      c.more = Object.keys(c.ids).length - 1;
+      if(c.gain >= PARK_MIN_GAIN) opts.push(c);
+    });
+    // Kısa sürüşten uzuna dizilir (eve yakın otopark önce); daha uzun sürüş ancak
+    // daha erken vardırıyorsa listede kalır. Sığmazsa ilk üçü + en hızlısı.
+    var floor = 1e9;
+    opts = opts.sort(function(x, y){ return x.d.dk - y.d.dk || x.total - y.total; })
+               .filter(function(c){ if(c.total >= floor) return false; floor = c.total; return true; });
+    var best = opts[opts.length - 1] || null;
+    if(opts.length > PARK_SHOW) opts = opts.slice(0, PARK_SHOW - 1).concat([best]);
+    here.sort(function(x, y){ return x.s.dk - y.s.dk; });
+    return { opts: opts, best: best, here: here.slice(0, 2), pf: pf, t0: t0 };
+  }
+
+  // Otopark o anda (dk) çalışma saatleri içinde mi? "08:00-19:00", "08:00-00:00", "24 Saat".
+  function lotOpenAt(o, at){
+    var h = (o.saat || "").split("-");
+    if(h.length !== 2) return true;
+    var open = hhmm(h[0]), close = hhmm(h[1]), x = ((at % 1440) + 1440) % 1440;
+    if(close <= open) close += 1440;
+    return (x >= open && x <= close) || (x + 1440 >= open && x + 1440 <= close);
+  }
+  // Otopark satırı: ad · boş yer (tazeliğiyle) · çalışma saati · günlük ücret. at = otoparka varış anı.
+  // Boş yer ham hâliyle yazılır: bazı sayaçlar sürekli 0 gösteriyor, "dolu" demek iddia olur.
+  function lotLine(o, at){
+    var bits = [esc(o.ad)], lv = liveMap && liveMap[o.id], fr = freshMap[o.id];
+    if(!lv) bits.push(o.kap + " araçlık" + (liveMap ? ", canlı veri yok" : ""));
+    else if(fr && !fr.upd) bits.push(o.kap + " araçlık, boş yer verisi tutulmuyor");
+    else {
+      var s = "<b>" + lv.emptyCapacity + "</b>/" + lv.capacity + " boş";
+      if(fr){
+        var age = ageMin(fr.upd);
+        s += age < 1 ? " (az önce)" : age <= 15 ? " (" + age + " dk önce)"
+           : " (veri " + (age < 120 ? age + " dk" : Math.round(age / 60) + " saat") + " eski, güvenme)";
+      }
+      bits.push(s);
+    }
+    if(o.saat && o.saat !== "24 Saat")
+      bits.push(o.saat.split("-").join("–") + (lotOpenAt(o, at) ? "" : ", <b>vardığında kapalı</b>"));
+    if(o.tarife) bits.push("tam gün " + lira(o.tarife[o.tarife.length - 1][1]));
+    return bits.join(" · ");
+  }
+  function parkBox(sub, body){
+    return '<div class="opt park"><div class="opt-head"><span class="opt-badge">Park et devam et</span>' +
+      '<span class="opt-sum">' + sub + '</span></div><div class="opt-legs">' + body + '</div></div>';
+  }
+  function parkRender(r){
+    var pf = r.pf, html;
+    if(r.opts.length){
+      html = '<p class="psum"><b>Trafik yoksa kazandırıyor.</b> En hızlı seçenekte yolculuk ' + r.best.total +
+        ' dk; raylı sistemle tek başına ' + pf.total + ' dk. Sürüş süreleri trafiksizdir — her seçenekte ' +
+        'kazancın bittiği sürüş süresi yazar.</p>';
+      html += r.opts.map(function(c){
+        var lines = c.plan.legs.map(function(g){ return g.ln; }).join(" → ");
+        return '<div class="lrow" style="--lc:#1A5FB4"><span class="lcode">P</span><span class="lbody">' +
+          '<b>' + esc(c.s.ad) + " · " + c.s.hat + '</b>' +
+          '<span><b>' + c.total + ' dk</b> · ' + c.gain + " dk kazanç · sürüş " + (c.d.dk + c.gain) + " dk'yı geçerse kazanç biter</span>" +
+          '<span>Sürüş ' + c.d.dk + " dk (" + c.d.km.toFixed(1).replace(".", ",") + " km, trafiksiz) + yürüme " + c.s.dk +
+          " dk + raylı sistem " + c.plan.total + " dk (" + lines + ") · " + lira(c.plan.cost) + '</span>' +
+          '<span>' + lotLine(c.o, r.t0 + c.d.dk) + (c.more > 0 ? " · bu durakta " + c.more + " otopark daha" : "") + '</span>' +
+          '</span><span class="ltime">' + fmt(c.plan.arr) + '</span></div>';
+      }).join("");
+    } else {
+      html = '<p class="psum"><b>Bu yolculukta kazandırmıyor.</b> Trafik hiç olmasa bile hiçbir istasyon otoparkı ' +
+        'raylı sistemin ' + pf.total + ' dakikasını en az ' + PARK_MIN_GAIN + ' dk kısaltmıyor.</p>';
+    }
+    html += r.here.map(function(hh){
+      return '<div class="lrow x"><span class="lcode">P</span><span class="lbody">Kalkış durağında otopark' +
+        '<span>' + lotLine(hh.o, r.t0) + " · istasyona " + hh.s.dk + ' dk yürüme</span></span></div>';
+    }).join("");
+    return html + '<p class="pnote">Deneysel. Başlangıç noktası kalkış durağı sayılır. Sürüş: OSRM, trafiksiz, ' +
+      'park etme süresi hariç. Boş yer ve ücret: İSPARK — bazı otoparkların sayacı sürekli 0 gösteriyor, ' +
+      'hangilerine güvenilebileceği ölçülüyor.</p>';
+  }
+  function parkUpdate(a, b, t0, pf){
+    if(!PARK_ON || !parkEl || !window.fetch) return;
+    var seq = ++parkSeq, ai = +fromEl.value;
+    if(pf.nextDay){ parkEl.innerHTML = ""; return; }
+    var sub = '<b>' + esc(a.n) + ' çevresinden arabayla</b>raylı sistemle tek başına ' + pf.total + ' dk';
+    parkEl.innerHTML = parkBox(sub, '<p class="psum">Otoparklar ve sürüş süreleri alınıyor…</p>');
+    loadPark().then(function(){ return loadDrive(ai, a); }).then(function(drive){
+      if(seq !== parkSeq) return;
+      var r = parkCompute(a, b, t0, pf, drive);
+      var draw = function(){ if(seq === parkSeq) parkEl.innerHTML = parkBox(sub, parkRender(r)); };
+      draw();
+      var ids = r.opts.map(function(c){ return c.o.id; }).concat(r.here.map(function(hh){ return hh.o.id; }));
+      if(!ids.length) return;
+      // Boş yer sonradan gelir: önce liste (sayılar), sonra gösterilenlerin tazeliği.
+      return loadLive().then(draw, function(){}).then(function(){ return loadFresh(ids); }).then(draw);
+    }).catch(function(){
+      if(seq === parkSeq) parkEl.innerHTML = parkBox(sub, '<p class="psum">Otopark ya da sürüş verisi alınamadı; ' +
+        'park et devam et hesaplanamadı. Rota hesabı etkilenmez.</p>');
+    });
   }
 
   // --- OpenStreetMap (Leaflet) — yalnızca istenince yüklenir ---------------
